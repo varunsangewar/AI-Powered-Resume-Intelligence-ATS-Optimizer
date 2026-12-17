@@ -142,9 +142,14 @@ def direct_answer(question, chunks):
     return (bullets(titles), found) if titles else None
 
 
-def ask_groq(question, context):
-    prompt = ("You are a helpful career assistant. Answer the question directly in your own words, "
-              "using only the context. If the context does not contain the answer, say so.\n\n"
+STRICT = "Use only the context. If it does not contain the answer, say so."
+ROLE_RULE = ("The context is the resume. Use general knowledge of what the target role needs, "
+             "and do not claim the resume has anything it does not show.")
+
+
+def ask_groq(question, context, rule=STRICT):
+    prompt = ("You are a helpful career assistant. Answer the question directly in your own words. "
+              f"{rule}\n\n"
               f"Context:\n{context}\n\nQuestion: {question}")
     reply = requests.post(
         "https://api.groq.com/openai/v1/chat/completions",
@@ -160,6 +165,15 @@ def ask(question, resume, guide, role):
     chunks = make_chunks(resume)
     tips = [{"source": "Career guide", "section": "guide", "text": x} for x in guide.splitlines() if x.strip()]
     if re.search(r"improve|learn|missing|lack|weak|gap|prepare", question.lower()):
+        if role not in ROLES:
+            if not os.getenv("GROQ_API_KEY"):
+                return f"Typed roles need a Groq key. Offline roles: {', '.join(ROLES)}.", []
+            sources = [c for c in chunks if c["section"] != "Header"]
+            context = "\n".join(c["text"] for c in sources)
+            try:
+                return ask_groq(question, f"Target role: {role}\n\n{context}", ROLE_RULE), sources
+            except (requests.RequestException, KeyError, ValueError) as error:
+                return f"Groq request failed ({error}).", []
         missing = [s for s in ROLES[role] if s not in find_skills(resume)]
         sources = [t for t in tips if t["text"].split(":")[0].lower() in missing]
         advice = [t["text"] for t in sources] or [f"{s}: build a small project that uses it." for s in missing]

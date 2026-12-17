@@ -72,7 +72,8 @@ elif page == "Job match":
 elif page == "Ask (RAG)":
     st.caption("Groq writes the answers from retrieved text." if os.getenv("GROQ_API_KEY")
                else "Offline mode. Add GROQ_API_KEY to a .env file for written answers.")
-    role = st.selectbox("Target role", list(core.ROLES))
+    role = st.selectbox("Target role (choose or type your own)", list(core.ROLES),
+                        accept_new_options=True)
     question = st.text_input("Question", placeholder="What skills should I improve?")
     if question:
         with open("data/career_guide.txt", encoding="utf-8") as f:

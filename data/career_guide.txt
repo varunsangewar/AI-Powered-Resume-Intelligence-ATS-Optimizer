@@ -1,0 +1,14 @@
+SQL: practise joins, group by, subqueries and window functions on a sample sales database.
+Python: revise functions, lists, dictionaries, file handling and error handling with small scripts.
+Excel: learn pivot tables, XLOOKUP, conditional formatting and charts.
+Power BI: build one dashboard with a data model, DAX measures and filters.
+Tableau: publish one interactive dashboard on Tableau Public.
+Machine learning: explain train test split, overfitting, cross validation, precision, recall and F1 score.
+Statistics: revise mean, median, standard deviation, distributions and hypothesis testing.
+Deep learning: train a small neural network and explain loss, epochs and activation functions.
+NLP: learn tokenization, TF-IDF, embeddings and text classification.
+Docker: containerise one Streamlit app using a Dockerfile.
+AWS: learn S3 and EC2 basics and deploy a small app.
+Git: practise commit, branch, merge and pull request on GitHub.
+Interview preparation: explain the problem, data, method, result and limitation of every project.
+Resume tip: keep one page, use standard headings and add measured results to each project.

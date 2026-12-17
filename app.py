@@ -1,109 +1,118 @@
+import json
+import os
 import streamlit as st
+from dotenv import load_dotenv
 
-# Global multi-page page view metrics configuration
-st.set_page_config(
-    page_title="AI Powered Resume Intelligence Engine",
-    page_icon="🧬",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
+load_dotenv()
 
-def init_session_states():
-    """Initializes platform runtime global memory states securely using setdefault."""
-    st.session_state.setdefault("active_resume_id", None)
-    st.session_state.setdefault("active_resume_text", "")
-    st.session_state.setdefault("active_jd_text", "")
-    st.session_state.setdefault("active_filename", None)
-    # Production Account Identity States
-    st.session_state.setdefault("authenticated_user_id", None)
-    st.session_state.setdefault("authenticated_username", None)
+st.set_page_config(page_title="Resume Analyzer", layout="wide")
 
-def main():
-    init_session_states()
-    
-    # 1. AUTHENTICATION IDENTITY GATEWAY ROADBLOCK
-    if not st.session_state.get("authenticated_user_id"):
-        from ui.auth_page import render_authentication_gateway
-        render_authentication_gateway()
-        return  # Halt runtime compilation to protect underlying evaluation layers
+with st.spinner("Loading libraries. The first run can take a few minutes..."):
+    import joblib
+    import pandas as pd
 
-    # 2. RENDER PLATFORM NAVIGATION FOR AUTHENTICATED USERS
-    st.sidebar.title("🧬 Intelligence Navigation")
-    st.sidebar.write(f"Active Session: **{st.session_state['authenticated_username']}**")
-    
-    if st.sidebar.button("Logout Server Session", type="secondary"):
-        st.session_state["authenticated_user_id"] = None
-        st.session_state["authenticated_username"] = None
-        st.rerun()
-        
-    st.sidebar.markdown("---")
-    
-    selected_view = st.sidebar.radio(
-        "Platform Core Modules:",
-        [
-            "Ingest Profile", 
-            "Analytics Dashboard", 
-            "ATS Engineering", 
-            "Semantic JD Match", 
-            "Talent Roadmap", 
-            "Conversational RAG",
-            "Report Center"
-        ]
-    )
-    
-    st.sidebar.markdown("---")
-    st.sidebar.caption("⚡ Engine Core: Llama 3.3 & ChromaDB")
-    
-    active_file = st.session_state.get("active_filename")
-    if active_file:
-        st.sidebar.success(f"📂 **Active Profile:**\n`{active_file}`")
-    else:
-        st.sidebar.info("📂 **Active Profile:**\n`None`")
+    import core
+    import train
 
-    st.markdown("---")
 
-    # Master Application Routing Matrix using isolated relative imports to block structural leaks
-    if selected_view == "Ingest Profile":
-        from ui.upload_page import render_upload_interface
-        render_upload_interface()
-        
-    elif selected_view == "Analytics Dashboard":
-        from ui.dashboard_page import render_analytics_dashboard
-        render_analytics_dashboard()
-        
-    elif selected_view == "ATS Engineering":
-        from ui.ats_page import render_ats_page
-        render_ats_page()
-        
-    elif selected_view == "Semantic JD Match":
-        try:
-            import asyncio
-            from ui.jd_match_page import render_jd_match_page
-            asyncio.run(render_jd_match_page())
-        except Exception as e:
-            st.error(f"Failed to compile matching interface context maps: {str(e)}")
-            
-    elif selected_view == "Talent Roadmap":
-        try:
-            from ui.career_page import render_career_page
-            render_career_page()
-        except Exception as e:
-            st.error(f"Failed to initialize talent intelligence roadmap parameters: {str(e)}")
-        
-    elif selected_view == "Conversational RAG":
-        try:
-            from ui.chat_page import render_chat_page
-            # FIXED: Removed async thread wrappers to pass requests synchronously to the UI frame
-            render_chat_page() 
-        except Exception as e:
-            st.error(f"Failed to connect conversational retrieval lanes: {str(e)}")
-            
-    elif selected_view == "Report Center":
-        try:
-            from ui.report_page import render_report_page
-            render_report_page()
-        except Exception as e:
-            st.error(f"Failed to load document compilation metrics: {str(e)}")
+@st.cache_resource
+def load_model():
+    if not os.path.exists("model.joblib"):
+        train.main()
+    return joblib.load("model.joblib")
 
-if __name__ == "__main__":
-    main()
+
+model = load_model()
+with open("metrics.json") as f:
+    metrics = json.load(f)
+
+st.sidebar.title("Resume Analyzer")
+page = st.sidebar.radio("Page", ["Overview", "Job match", "Ask (RAG)", "Data and model"])
+file = st.sidebar.file_uploader("Resume (PDF, DOCX or TXT)", type=["pdf", "docx", "txt"])
+resume = ""
+if file:
+    try:
+        resume = core.read_resume(file.name, file.getvalue())
+    except Exception as error:
+        st.sidebar.error(f"Could not read this file. {error}")
+
+st.header(page)
+if page != "Data and model" and not resume:
+    st.info("Upload a resume in the sidebar to begin.")
+
+elif page == "Overview":
+    skills, checks = core.find_skills(resume), core.ats_checks(resume)
+    category = model.predict([train.prepare(resume)])[0]
+    a, b, c = st.columns(3)
+    a.metric("Closest category", category)
+    b.metric("ATS checks passed", f"{sum(checks.values())}/{len(checks)}")
+    c.metric("Skills found", len(skills))
+    st.caption("The model knows only 8 IT roles (no data roles), so treat the category as a rough guide.")
+    left, right = st.columns(2)
+    left.subheader("ATS checklist")
+    left.dataframe(pd.DataFrame({"Check": checks.keys(),
+                   "Result": ["Pass" if v else "Fix" for v in checks.values()]}), hide_index=True)
+    right.subheader("Skills")
+    right.write(", ".join(skills) or "None found")
+    report = (f"Resume report\n\nCategory: {category}\nSkills: {', '.join(skills)}\n\n"
+              + "\n".join(f"{k}: {'Pass' if v else 'Fix'}" for k, v in checks.items()))
+    st.download_button("Download report", report, "resume_report.txt")
+
+elif page == "Job match":
+    job = st.text_area("Paste the job description", height=200)
+    if job.strip():
+        result = core.match_job(resume, job)
+        total = len(result["matched"]) + len(result["missing"])
+        a, b = st.columns(2)
+        a.metric("Skill coverage", f"{len(result['matched'])}/{total}" if total else "No listed skills")
+        b.metric("Text similarity (TF-IDF)", f"{result['similarity']:.0%}")
+        st.write("**Matched:**", ", ".join(result["matched"]) or "None")
+        st.write("**Missing:**", ", ".join(result["missing"]) or "None")
+
+elif page == "Ask (RAG)":
+    st.caption("Groq writes the answers from retrieved text." if os.getenv("GROQ_API_KEY")
+               else "Offline mode. Add GROQ_API_KEY to a .env file for written answers.")
+    role = st.selectbox("Target role", list(core.ROLES))
+    question = st.text_input("Question", placeholder="What skills should I improve?")
+    if question:
+        with open("data/career_guide.txt", encoding="utf-8") as f:
+            reply, sources = core.ask(question, resume, f.read(), role)
+        st.markdown(reply)
+        if sources:
+            with st.expander("Sources used"):
+                for item in sources:
+                    st.caption(item["source"])
+                    st.text(item["text"])
+
+elif page == "Data and model":
+    df = pd.read_csv("data/resumes.csv")
+    df["words"] = df["text"].str.split().str.len()
+    a, b, c = st.columns(3)
+    a.metric("Resumes", len(df))
+    b.metric("Categories", df["category"].nunique())
+    c.metric("Selected model", metrics["best"])
+    left, right = st.columns(2)
+    left.subheader("Resumes per category")
+    left.bar_chart(df["category"].value_counts(), horizontal=True)
+    right.subheader("Average words per resume")
+    right.bar_chart(df.groupby("category")["words"].mean(), horizontal=True)
+    with st.expander("See sample rows from the dataset"):
+        st.dataframe(df[["category", "text"]].sample(20, random_state=1), hide_index=True)
+    st.subheader("Model comparison")
+    st.dataframe(pd.DataFrame(metrics["results"]), hide_index=True)
+    st.subheader("Results per category (selected model)")
+    report = pd.DataFrame({k: metrics["report"][k] for k in metrics["labels"]}).T.round(2)
+    st.dataframe(report)
+    st.subheader("Confusion matrix (test data)")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(7, 5))
+    ax.imshow(metrics["confusion"], cmap="Blues")
+    labels = metrics["labels"]
+    ax.set_xticks(range(len(labels)), labels, rotation=45, ha="right")
+    ax.set_yticks(range(len(labels)), labels)
+    for i, row in enumerate(metrics["confusion"]):
+        for j, value in enumerate(row):
+            ax.text(j, i, value, ha="center", va="center", color="white" if value > max(map(max, metrics["confusion"])) / 2 else "black")
+    ax.set_xlabel("Predicted")
+    ax.set_ylabel("Actual")
+    st.pyplot(fig, width="content")
